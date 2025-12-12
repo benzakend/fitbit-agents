@@ -32,22 +32,33 @@ User message: {message}
 
 Respond with just the category name: QUERY, CHITCHAT, or MEDICAL"""
 
-PARAMETER_EXTRACTION_PROMPT = """Extract the following from the user query:
+PARAMETER_EXTRACTION_PROMPT = """Extract the following from the user query, considering the conversation context:
 
-User query: {query}
+Conversation Context:
+{conversation_context}
+
+Current User Query: {query}
 
 Extract:
 1. Metrics requested (sleep, steps, heart_rate, activity)
 2. Time period (last_night, today, this_week, last_week, this_month, or specific dates)
 
+IMPORTANT:
+- If this is a follow-up question (uses "that", "it", "this", etc.), infer metrics from context
+- If the query asks about general concepts like "fitness" or "health" without specific metrics, default to fetching comprehensive data with days_back=7
+- For vague or contextual queries, prefer days_back=7 over 1 to allow comprehensive analysis
+
 Respond in JSON format:
 {{"metrics": ["metric1", "metric2"], "time_period": "period", "days_back": number}}
 
-If unclear, use reasonable defaults: metrics=["sleep", "steps", "heart_rate"], time_period="today", days_back=1"""
+If unclear, use reasonable defaults: metrics=["sleep", "steps", "heart_rate"], time_period="this_week", days_back=7"""
 
 ANALYSIS_PROMPT = """Analyze the health data and formulate a response.
 
-User Query: {query}
+Conversation History:
+{conversation_history}
+
+Current User Query: {query}
 
 Health Data Context:
 {context}
@@ -56,12 +67,15 @@ Step 1 - Analyze the data:
 - What is the trend? (improving, declining, stable)
 - How does it compare to goals?
 - What specific numbers stand out?
+- IMPORTANT: If this is a follow-up question, focus your response on the specific aspect being asked about in context
 
 Step 2 - Formulate response:
+- If this is a follow-up (e.g., "What does that mean for my fitness?"), focus on the previously discussed topic
 - Reference specific data points
 - Highlight the trend
 - Provide encouragement or actionable suggestions
 - Keep it conversational and brief
+- Stay contextually relevant to the conversation flow
 
 Your response:"""
 

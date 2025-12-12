@@ -1,12 +1,13 @@
 import os
 import json
-from typing import TypedDict, Annotated, Sequence
+from typing import TypedDict, Annotated, Sequence, Optional
 from datetime import datetime, timedelta
 import operator
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import BaseMessage, HumanMessage, AIMessage, SystemMessage
 from langgraph.graph import StateGraph, END
+from langgraph.checkpoint.memory import MemorySaver
 
 from mock_data import MockFitbitData
 from prompts import (
@@ -34,6 +35,7 @@ class FitbitAgent:
             temperature=0.2
         )
         self.data_store = MockFitbitData()
+        self.checkpointer = MemorySaver()  # In-memory conversation persistence
         self.graph = self._build_graph()
     
     def _build_graph(self):
@@ -64,7 +66,7 @@ class FitbitAgent:
         workflow.add_edge("retrieve_data", "generate_response")
         workflow.add_edge("generate_response", END)
         
-        return workflow.compile()
+        return workflow.compile(checkpointer=self.checkpointer)
     
     def classify_intent_node(self, state: AgentState) -> AgentState:
         last_message = state["messages"][-1].content
@@ -103,14 +105,29 @@ class FitbitAgent:
     def extract_parameters_node(self, state: AgentState) -> AgentState:
         last_message = state["messages"][-1].content
         
-        prompt = PARAMETER_EXTRACTION_PROMPT.format(query=last_message)
+        # Build context from recent conversation (last 3 messages for context)
+        recent_context = ""
+        if len(state["messages"]) > 1:
+            recent_messages = state["messages"][-3:-1]  # Get 2 messages before current
+            recent_context = "\n".join([
+                f"{'User' if isinstance(m, HumanMessage) else 'Assistant'}: {m.content[:200]}"
+                for m in recent_messages
+            ])
+        
+        prompt = PARAMETER_EXTRACTION_PROMPT.format(
+            query=last_message,
+            conversation_context=recent_context if recent_context else "No prior context"
+        )
         response = self.llm.invoke([HumanMessage(content=prompt)])
         print(response.content)
         
         try:
             params = json.loads(response.content)
+            # If it's a follow-up question or vague query, fetch broader data
+            if recent_context and params.get("days_back", 1) <= 1:
+                params["days_back"] = 7  # Get week of data for contextual follow-ups
         except:
-            params = {"metrics": ["sleep", "steps", "heart_rate"], "time_period": "today", "days_back": 1}
+            params = {"metrics": ["sleep", "steps", "heart_rate"], "time_period": "this_week", "days_back": 7}
         
         state["extracted_params"] = params
         return state
@@ -153,9 +170,19 @@ class FitbitAgent:
         query = state["messages"][-1].content
         context = state["current_data_context"]
         
+        # Include conversation history for contextual responses
+        conversation_context = ""
+        if len(state["messages"]) > 1:
+            recent_messages = state["messages"][-4:-1]  # Last 3 messages before current
+            conversation_context = "\n".join([
+                f"{'User' if isinstance(m, HumanMessage) else 'Assistant'}: {m.content[:300]}"
+                for m in recent_messages
+            ])
+        
         analysis_prompt = ANALYSIS_PROMPT.format(
             query=query,
-            context=context
+            context=context,
+            conversation_history=conversation_context if conversation_context else "No prior conversation"
         )
         
         messages = [
@@ -168,22 +195,45 @@ class FitbitAgent:
         
         return state
     
-    def chat(self, user_message: str, conversation_history: list = None) -> str:
-        if conversation_history is None:
-            conversation_history = []
+    def chat(self, user_message: str, thread_id: str = "default") -> tuple:
+        """
+        Process a user message and return a response.
+        LangGraph automatically maintains conversation history using checkpointer.
         
-        messages = conversation_history + [HumanMessage(content=user_message)]
+        Args:
+            user_message: The user's query
+            thread_id: Unique identifier for this conversation thread (default: "default")
+                      Use the same thread_id to maintain conversation context
         
+        Returns:
+            tuple: (response_text, thread_id)
+        """
         initial_state = {
-            "messages": messages,
+            "messages": [HumanMessage(content=user_message)],
             "user_profile": self.data_store.get_user_profile(),
             "current_data_context": "",
             "intent": "",
             "extracted_params": {}
         }
         
-        final_state = self.graph.invoke(initial_state)
+        # LangGraph automatically loads previous messages from checkpointer using thread_id
+        config = {"configurable": {"thread_id": thread_id}}
+        final_state = self.graph.invoke(initial_state, config)
         
-        return final_state["messages"][-1].content, final_state["messages"]
+        return final_state["messages"][-1].content, thread_id
+    
+    def get_conversation_history(self, thread_id: str = "default") -> list:
+        """
+        Get the conversation history for a specific thread.
+        
+        Args:
+            thread_id: The conversation thread ID
+            
+        Returns:
+            list: List of messages in the conversation
+        """
+        config = {"configurable": {"thread_id": thread_id}}
+        state = self.graph.get_state(config)
+        return state.values.get("messages", []) if state.values else []
 
 
