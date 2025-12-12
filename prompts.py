@@ -81,4 +81,52 @@ If appropriate, suggest ONE of:
 
 Respond naturally or say "NO_FOLLOWUP" if none fits."""
 
+FOLLOWUP_DETECTION_PROMPT = """Analyze if this is a follow-up question that requires previous context.
+
+Recent Conversation:
+{conversation_context}
+
+Current Query: {current_message}
+
+A follow-up question typically:
+- Uses pronouns: "that", "it", "this", "what about"
+- References previous topics without naming them explicitly
+- Asks for clarification or deeper explanation
+- Uses phrases like: "what does that mean", "tell me more", "why is that"
+
+Respond in JSON format:
+{{"is_followup": true/false, "previous_topic": "sleep|steps|heart_rate|null", "current_intent": "brief description"}}
+
+Examples:
+- "What does that mean for my fitness?" → {{"is_followup": true, "previous_topic": "heart_rate", "current_intent": "asking about fitness implications"}}
+- "How did I sleep last night?" → {{"is_followup": false, "previous_topic": null, "current_intent": "asking about sleep"}}
+"""
+
+CONTEXT_AWARE_EXTRACTION_PROMPT = """Extract query parameters considering the conversation context.
+
+Conversation History:
+{history_context}
+
+Previous Topic: {previous_topic}
+Current Query: {current_message}
+
+The user is asking a follow-up question. Determine:
+1. Which metrics to focus on (should align with previous topic if referencing it)
+2. Time period requested (if asking about implications or deeper meaning, use longer period like 7-14 days)
+3. Whether this is asking for deeper analysis of previous data
+
+CRITICAL RULES:
+- If the question uses "that", "it", or "this", it refers to: {previous_topic}
+- Focus ONLY on that metric unless explicitly asked about others
+- When asking about implications/meaning/fitness, provide more historical context (7-14 days)
+- Do NOT expand to all metrics unless explicitly requested
+
+Respond in JSON format:
+{{"metrics": ["metric1"], "time_period": "period", "days_back": number}}
+
+Examples:
+- Current: "What does that mean for my fitness?" + Previous: heart_rate → {{"metrics": ["heart_rate"], "time_period": "week", "days_back": 7}}
+- Current: "Tell me more" + Previous: sleep → {{"metrics": ["sleep"], "time_period": "week", "days_back": 7}}
+"""
+
 
