@@ -1,0 +1,8 @@
+anthropic>=0.30.0,<1.0.0
+langgraph==0.2.45
+langchain-anthropic==0.2.1
+langchain-core==0.3.21
+langsmith>=0.1.125,<0.2.0
+pandas==2.2.0
+jupyter==1.0.0
+python-dateutil==2.8.2

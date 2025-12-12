@@ -1,0 +1,16 @@
+.env
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+*.log
+.DS_Store
+venv/
+env/
+.vscode/
+.idea/
+*.swp
+*.swo
+*.docx
+*.txt
+!requirements.txt
+
