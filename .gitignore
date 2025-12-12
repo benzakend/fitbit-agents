@@ -13,4 +13,5 @@ env/
 *.docx
 *.txt
 !requirements.txt
+.cursor/
 
