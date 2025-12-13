@@ -119,7 +119,7 @@ class FitbitAgent:
             conversation_context=recent_context if recent_context else "No prior context"
         )
         response = self.llm.invoke([HumanMessage(content=prompt)])
-        print(response.content)
+        # print(response.content)
         
         try:
             params = json.loads(response.content)

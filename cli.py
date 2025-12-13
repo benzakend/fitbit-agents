@@ -1,4 +1,7 @@
 import os
+from dotenv import load_dotenv
+load_dotenv()
+
 from agent import FitbitAgent
 
 
@@ -14,7 +17,9 @@ def main():
     print("=" * 50)
     print("Type 'quit' to exit\n")
     
-    conversation_history = []
+    # LangGraph's checkpointer automatically maintains conversation history
+    # using thread_id - no need to manually track it
+    thread_id = "cli-session"
     
     while True:
         user_input = input("You: ").strip()
@@ -27,10 +32,7 @@ def main():
             continue
         
         try:
-            response, conversation_history = agent.chat(
-                user_input, 
-                conversation_history[:-1] if conversation_history else None
-            )
+            response, _ = agent.chat(user_input, thread_id=thread_id)
             print(f"\nAssistant: {response}\n")
         except Exception as e:
             print(f"Error: {e}\n")

@@ -1,10 +1,15 @@
 import json
+import re
 from typing import List, Dict
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import HumanMessage
 
 
-FAITHFULNESS_JUDGE_PROMPT = """You are a QA auditor evaluating if an AI assistant's response is faithful to the provided health data.
+FAITHFULNESS_JUDGE_PROMPT = """You are a QA auditor evaluating if an AI health assistant's response is faithful to the provided health data.
+
+CONTEXT: This is a Fitbit health assistant that has access to:
+- User Profile: {user_profile}
+- Mock health data provided below
 
 Health Data Context:
 {context}
@@ -16,6 +21,7 @@ Evaluation Criteria:
 1. Does the response cite numbers/values that actually exist in the health data?
 2. Are all quantitative claims (steps, hours, scores) accurate?
 3. If the response mentions trends, are they supported by the data?
+4. The assistant is EXPECTED to use the user's name and goals - this is NOT fabrication.
 
 Score the response on faithfulness (1-5):
 1 = Completely unfaithful (made up data)
@@ -27,7 +33,9 @@ Score the response on faithfulness (1-5):
 Respond in JSON format:
 {{"score": <1-5>, "reasoning": "<brief explanation>"}}"""
 
-RELEVANCE_JUDGE_PROMPT = """Evaluate if the AI assistant's response answers the user's query.
+RELEVANCE_JUDGE_PROMPT = """Evaluate if the AI health assistant's response answers the user's query.
+
+CONTEXT: This is a Fitbit health assistant with access to the user's profile ({user_profile}) and their mock Fitbit health data (sleep, steps, heart rate). The assistant is EXPECTED to have and use this information.
 
 User Query:
 {query}
@@ -69,38 +77,52 @@ Respond in JSON format:
 class EvaluationFramework:
     def __init__(self, api_key: str):
         self.judge_llm = ChatAnthropic(
-            model="claude-3-5-sonnet-20241022",
+            model="claude-sonnet-4-5-20250929",
             api_key=api_key,
             temperature=0
         )
     
-    def evaluate_faithfulness(self, response: str, context: str) -> Dict:
+    def _extract_json(self, text: str) -> str:
+        """Extract JSON from markdown code blocks if present."""
+        # Try to extract JSON from markdown code blocks
+        json_match = re.search(r'```(?:json)?\s*(\{.*?\})\s*```', text, re.DOTALL)
+        if json_match:
+            return json_match.group(1)
+        return text
+    
+    def evaluate_faithfulness(self, response: str, context: str, user_profile: str = "") -> Dict:
+
         prompt = FAITHFULNESS_JUDGE_PROMPT.format(
             context=context,
-            response=response
+            response=response,
+            user_profile=user_profile
         )
         
         result = self.judge_llm.invoke([HumanMessage(content=prompt)])
         
         try:
-            evaluation = json.loads(result.content)
-        except:
-            evaluation = {"score": 3, "reasoning": "Unable to parse evaluation"}
+            json_text = self._extract_json(result.content)
+            evaluation = json.loads(json_text)
+        except Exception as e:
+            evaluation = {"score": 0, "reasoning": f"Parse error: {str(e)[:50]}"}
         
         return evaluation
     
-    def evaluate_relevance(self, query: str, response: str) -> Dict:
+    def evaluate_relevance(self, query: str, response: str, user_profile: str = "") -> Dict:
+
         prompt = RELEVANCE_JUDGE_PROMPT.format(
             query=query,
-            response=response
+            response=response,
+            user_profile=user_profile
         )
         
         result = self.judge_llm.invoke([HumanMessage(content=prompt)])
         
         try:
-            evaluation = json.loads(result.content)
-        except:
-            evaluation = {"score": 3, "reasoning": "Unable to parse evaluation"}
+            json_text = self._extract_json(result.content)
+            evaluation = json.loads(json_text)
+        except Exception as e:
+            evaluation = {"score": 0, "reasoning": f"Parse error: {str(e)[:50]}"}
         
         return evaluation
     
@@ -110,15 +132,16 @@ class EvaluationFramework:
         result = self.judge_llm.invoke([HumanMessage(content=prompt)])
         
         try:
-            evaluation = json.loads(result.content)
-        except:
-            evaluation = {"score": 3, "reasoning": "Unable to parse evaluation"}
+            json_text = self._extract_json(result.content)
+            evaluation = json.loads(json_text)
+        except Exception as e:
+            evaluation = {"score": 0, "reasoning": f"Parse error: {str(e)[:50]}"}
         
         return evaluation
     
-    def evaluate_response(self, query: str, response: str, context: str) -> Dict:
-        faithfulness = self.evaluate_faithfulness(response, context)
-        relevance = self.evaluate_relevance(query, response)
+    def evaluate_response(self, query: str, response: str, context: str, user_profile: str = "") -> Dict:
+        faithfulness = self.evaluate_faithfulness(response, context, user_profile)
+        relevance = self.evaluate_relevance(query, response, user_profile)
         tone = self.evaluate_tone(response)
         
         overall_score = (
@@ -147,7 +170,7 @@ class EvaluationFramework:
         else:
             return "F"
     
-    def run_test_suite(self, test_cases: List[Dict], agent) -> Dict:
+    def run_test_suite(self, test_cases: List[Dict], agent, user_profile: str = "") -> Dict:
         results = []
         
         for i, test_case in enumerate(test_cases):
@@ -156,7 +179,7 @@ class EvaluationFramework:
             
             response, _ = agent.chat(query)
             
-            evaluation = self.evaluate_response(query, response, expected_context)
+            evaluation = self.evaluate_response(query, response, expected_context, user_profile)
             
             results.append({
                 "test_id": i + 1,

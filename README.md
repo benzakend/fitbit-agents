@@ -15,10 +15,18 @@ cp .env.example .env
 # Edit .env and add your Anthropic API key
 ```
 
-3. Run the demo:
+
+**Option 1: Run the demo notebook**
 ```bash
 jupyter notebook demo.ipynb
 ```
+This notebook demonstrates several sample scenarios and allows for interactive exploration.
+
+**Option 2: Use the command-line interface**
+```bash
+python cli.py
+```
+This launches an interactive session in your terminal where you can chat with the Fitbit agent in real time on mock data.
 
 ## Architecture
 
@@ -26,7 +34,7 @@ jupyter notebook demo.ipynb
 - **agent.py**: LangGraph-based conversational agent
 - **prompts.py**: System prompts and strategies
 - **evaluation.py**: Automated evaluation framework
-- **demo.ipynb**: Interactive demonstration
+- **demo.ipynb**: Interactive demonstration of the developping prossess
 
 ## Key Features
 
